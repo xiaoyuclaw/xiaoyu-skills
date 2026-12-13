@@ -168,9 +168,14 @@ func main() {
 			}
 		}
 	} else if reCJK.MatchString(o.Query) {
-		engines = []string{"bing", "baidu", "toutiao", "360", "sogou", "shenma", "ddg"}
+		// Bing RSS 对中文多词查询有编码 bug（实测返回无关日文结果），多词回退 HTML 版 bing
+		if strings.ContainsAny(o.Query, " ") {
+			engines = []string{"bing", "baidu", "toutiao", "360", "sogou", "shenma", "ddg"}
+		} else {
+			engines = []string{"bingrss", "baidu", "toutiao", "360", "sogou", "shenma", "ddg"}
+		}
 	} else {
-		engines = []string{"bing", "baidu", "ddg", "360", "sogou"}
+		engines = []string{"bingrss", "baidu", "ddg", "360", "sogou"}
 	}
 
 	via := o.Via
