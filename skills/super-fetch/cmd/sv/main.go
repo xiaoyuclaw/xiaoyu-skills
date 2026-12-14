@@ -168,9 +168,9 @@ func main() {
 			}
 		}
 	} else if reCJK.MatchString(o.Query) {
-		engines = []string{"bing", "baidu", "toutiao", "360", "sogou", "shenma", "ddg"}
+		engines = []string{"bing", "baidu", "ddg", "toutiao", "shenma"}
 	} else {
-		engines = []string{"bing", "baidu", "ddg", "360", "sogou"}
+		engines = []string{"bing", "ddg", "baidu", "toutiao"}
 	}
 
 	via := o.Via
@@ -187,7 +187,7 @@ func main() {
 
 	if result == nil {
 		msg := "所有引擎都不可用。常见原因：① 该引擎在当前网络不可达（如 ddg 需代理）；" +
-			"② 被风控，试 --via browser；③ 换引擎，国内推荐 -e baidu / -e bing / -e sogou"
+			"② 被风控，试 --via browser；③ 换引擎，推荐 -e bing / -e baidu / -e ddg"
 		if o.JSON {
 			printJSON(map[string]any{"error": "所有引擎都不可用", "hint": msg, "query": o.Query})
 		} else {
