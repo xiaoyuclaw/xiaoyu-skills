@@ -168,9 +168,9 @@ func main() {
 			}
 		}
 	} else if reCJK.MatchString(o.Query) {
-		engines = []string{"bing", "baidu", "ddg", "toutiao", "shenma"}
+		engines = []string{"ddg", "bing", "baidu", "toutiao", "360", "shenma"}
 	} else {
-		engines = []string{"bing", "ddg", "baidu", "toutiao"}
+		engines = []string{"ddg", "bing", "baidu", "toutiao", "360"}
 	}
 
 	via := o.Via

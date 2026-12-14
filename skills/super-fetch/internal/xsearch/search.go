@@ -91,6 +91,7 @@ var Engines = map[string]Engine{
 		Sel: "#main", Start: `### \[`,
 		Blocks: []string{"li.res-list", ".res-list"}, TitleSel: "h3 a",
 		SnippetSel: ".res-desc, .summary, p", PageKey: "pn", PageStep: 1,
+		URLAttrs: []string{"data-mdurl"},
 	},
 }
 
@@ -455,7 +456,11 @@ func ExtractItems(engine, htmlStr string, limit int) []Item {
 		// 百度/360 的链接是站内跳转：块上有真实地址属性时优先用它
 		if !isExternal(abs, home) {
 			for _, attr := range cfg.URLAttrs {
-				if cand, ok := b.Attr(attr); ok && isExternal(cand, home) {
+				cand, ok := b.Attr(attr)
+				if !ok {
+					cand, ok = anchor.Attr(attr)
+				}
+				if ok && isExternal(cand, home) {
 					abs = cand
 					break
 				}
