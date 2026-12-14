@@ -4,7 +4,6 @@ package xsearch
 import (
 	"encoding/base64"
 	"encoding/json"
-	"encoding/xml"
 	"fmt"
 	neturl "net/url"
 	"os"
@@ -43,20 +42,10 @@ type Engine struct {
 	PageStep          int
 	PageExtra         string
 	PageKind          string
-	// Kind 为 "rss" 时，抓回来的不是 HTML 而是 RSS/XML，走 parseRSSXML 解析。
-	Kind string
 }
 
 // Engines 支持的搜索引擎。
 var Engines = map[string]Engine{
-	// bingrss：Bing 官方 RSS 输出（format=rss），返回 XML，不经 HTML 解析。
-	// 免费、无公开配额；实测 10 并发、0.2s 间隔 30 次均 200。中文查询做 URL 编码。
-	// 注意：Bing 的 RSS 端点不稳定，部分查询会返回与关键词无关的条目（实测「计算机」返回激光雕刻机）。
-	// 仅作显式指定 -e bingrss 的备用引擎，默认路由仍走 HTML 版 bing。
-	"bingrss": {
-		Home: "https://www.bing.com/", Search: "https://www.bing.com/search?q={q}&format=rss&mkt=zh-CN&setlang=zh-Hans",
-		Domain: ".bing.com", Kind: "rss",
-	},
 	"bing": {
 		Home: "https://www.bing.com/", Search: "https://www.bing.com/search?q={q}", Domain: ".bing.com", Unwrap: "bing", PageKey: "first", PageStep: 10, PageExtra: "FORM=PERE",
 		Sel: "#b_results", Start: `\n\d+\. \[`,
@@ -339,40 +328,6 @@ type Result struct {
 // QuotedURL 把查询词拼进搜索地址。
 func QuotedURL(engine, query string) string {
 	return strings.ReplaceAll(Engines[engine].Search, "{q}", neturl.QueryEscape(query))
-}
-
-// rssDoc 只取搜索结果需要的字段。
-type rssDoc struct {
-	Channel struct {
-		Title string `xml:"title"`
-		Items []struct {
-			Title       string `xml:"title"`
-			Link        string `xml:"link"`
-			Description string `xml:"description"`
-			PubDate     string `xml:"pubDate"`
-		} `xml:"item"`
-	} `xml:"channel"`
-}
-
-// parseRSSXML 解析 Bing/RSS 搜索结果，返回条目和拼好的文本（给 Content 用）。
-func parseRSSXML(raw string) ([]Item, string) {
-	var doc rssDoc
-	if err := xml.Unmarshal([]byte(raw), &doc); err != nil {
-		return nil, ""
-	}
-	items := make([]Item, 0, len(doc.Channel.Items))
-	var b strings.Builder
-	for _, it := range doc.Channel.Items {
-		title := Clean(it.Title)
-		snippet := Clean(it.Description)
-		link := strings.TrimSpace(it.Link)
-		if title == "" || link == "" {
-			continue
-		}
-		items = append(items, Item{Title: title, URL: link, Snippet: snippet})
-		fmt.Fprintf(&b, "### %s\n%s\n%s\n\n", title, snippet, link)
-	}
-	return items, b.String()
 }
 
 // Extract 从结果页 HTML 抽取标题与 Markdown。
@@ -958,32 +913,6 @@ func Run(engines []string, query, via string, limit, timeout int, headless, show
 		if IsBlocked(html) {
 			fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: 仍被风控，换下一个\n", engine)
 			continue
-		}
-
-		// RSS 类引擎：抓回来是 XML，直接解析，不走 HTML 渲染。
-		if Engines[engine].Kind == "rss" {
-			rssItems, rssText := parseRSSXML(html)
-			if len(rssItems) == 0 {
-				fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: RSS 里没有条目，换下一个\n", engine)
-				continue
-			}
-			if count > 0 && len(rssItems) > count {
-				rssItems = rssItems[:count]
-			}
-			elapsed := time.Since(start).Seconds()
-			channel := used
-			if via == "auto" {
-				channel = "auto→" + used
-			}
-			fmt.Fprintf(os.Stderr, "[*] ✅ %s (%s): %.2fs / %d 条\n", engine, channel, elapsed, len(rssItems))
-			content := rssText
-			if limit > 0 {
-				content = xcore.TruncateRunes(rssText, limit)
-			}
-			return &Result{
-				Engine: engine, Via: channel, Query: query,
-				Title: "RSS: " + query, Content: content, Items: rssItems, Elapsed: round2(elapsed),
-			}, nil
 		}
 
 		title, md, ns := Extract(engine, html, 0)
