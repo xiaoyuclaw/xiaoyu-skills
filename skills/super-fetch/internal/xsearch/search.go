@@ -72,20 +72,6 @@ var Engines = map[string]Engine{
 		Blocks:   []string{".result"}, TitleSel: ".result__a",
 		SnippetSel: ".result__snippet", NoWarmup: true,
 	},
-	"shenma": {
-		Home: "https://m.sm.cn/", Search: "https://m.sm.cn/s?q={q}",
-		Domain: ".sm.cn", Sel: ".sc", Start: `### `,
-		Blocks: []string{".sc"}, TitleSel: ".qk-title-text", SnippetSel: ".qk-paragraph",
-		NoWarmup: true, PageKey: "page", PageStep: 1,
-	},
-	"toutiao": {
-		Home: "https://so.toutiao.com/", Search: "https://so.toutiao.com/search?keyword={q}",
-		Domain: ".toutiao.com", Sel: ".result-content", Start: `### `,
-		Blocks: []string{".result-content"}, TitleSel: ".l-card-title, a.l-view.l-text",
-		SnippetSel: ".l-paragraph, [class*='l-paragraph'], [class*='l-natural_summary']",
-		Unwrap:     "toutiao", AllowInternal: true, NoWarmup: true, PageKey: "offset", PageStep: 10,
-		DropInternalPaths: []string{"/search"}, RequireSelector: ".l-source", DropCardIDs: []string{"hotlist", "video"},
-	},
 	"360": {
 		Home: "https://www.so.com/", Search: "https://www.so.com/s?q={q}", Domain: ".so.com",
 		Sel: "#main", Start: `### \[`,
@@ -640,6 +626,44 @@ func isAdBlock(b *goquery.Selection) bool {
 	return false
 }
 
+// looksRelevant 判断抽出的条目是否和查询沾边：取查询里的中文 bigram 与英文词，
+// 至少命中一个才算相关。用来挡 bing 偶发的整页跑偏（查诺贝尔给日本日历）。
+func looksRelevant(query string, items []Item) bool {
+	if len(items) == 0 {
+		return false
+	}
+	var tokens []string
+	for _, w := range regexp.MustCompile(`[A-Za-z]{3,}`).FindAllString(query, -1) {
+		tokens = append(tokens, strings.ToLower(w))
+	}
+	for _, run := range regexp.MustCompile(`[\p{Han}]{2,}`).FindAllString(query, -1) {
+		rs := []rune(run)
+		if len(rs) == 2 {
+			tokens = append(tokens, run)
+			continue
+		}
+		for i := 0; i+2 <= len(rs); i++ {
+			tokens = append(tokens, string(rs[i:i+2]))
+		}
+	}
+	if len(tokens) == 0 {
+		return true
+	}
+	n := len(items)
+	if n > 5 {
+		n = 5
+	}
+	for _, it := range items[:n] {
+		text := strings.ToLower(it.Title + " " + it.Snippet)
+		for _, tok := range tokens {
+			if strings.Contains(text, tok) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func isJunkTitle(title string) bool {
 	for _, k := range junkTitles {
 		if strings.Contains(title, k) {
@@ -647,31 +671,6 @@ func isJunkTitle(title string) bool {
 		}
 	}
 	return false
-}
-
-// unwrapToutiao 解开头条 /search/jump?...&url=<zlink?h5_url=真实地址>，纯字符串操作。
-func unwrapToutiao(href string) string {
-	u, err := neturl.Parse(href)
-	if err != nil {
-		return ""
-	}
-	inner := u.Query().Get("url")
-	if inner == "" {
-		return ""
-	}
-	iu, err := neturl.Parse(inner)
-	if err != nil {
-		return ""
-	}
-	h5 := iu.Query().Get("h5_url")
-	real := h5
-	if real == "" {
-		real = inner
-	}
-	if strings.HasPrefix(real, "http://") || strings.HasPrefix(real, "https://") {
-		return real
-	}
-	return ""
 }
 
 // unwrapBing 解 bing 的 ck/a?u=a1<base64url> 跳转。
@@ -699,11 +698,6 @@ func unwrapByEngine(cfg Engine, href string) string {
 	switch cfg.Unwrap {
 	case "bing":
 		return unwrapBing(href)
-	case "toutiao":
-		if real := unwrapToutiao(href); real != "" {
-			return real
-		}
-		return href
 	default:
 		return UnwrapRedirect(href)
 	}
@@ -922,10 +916,6 @@ func Run(engines []string, query, via string, limit, timeout int, headless, show
 
 		title, md, ns := Extract(engine, html, 0)
 		engineItems := ExtractItems(engine, html, 20)
-		if engine == "toutiao" && len(engines) > 1 && len(engineItems) < 2 {
-			fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: 只抽到 %d 条，换下一个\n", engine, len(engineItems))
-			continue
-		}
 		if xcore.RuneLen(strings.TrimSpace(md)) < 200 && len(engineItems) < 3 {
 			if via == "auto" && used == "cffi" && searcher != nil {
 				fmt.Fprintf(os.Stderr, "[*] ↻ %s: cffi 只拿到 %d 字符，改用 playwright\n", engine, xcore.RuneLen(strings.TrimSpace(md)))
@@ -972,6 +962,10 @@ func Run(engines []string, query, via string, limit, timeout int, headless, show
 		}
 		if len(items) == 0 {
 			fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: 没解析出条目（可能被限流），换下一个\n", engine)
+			continue
+		}
+		if !looksRelevant(query, items) {
+			fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: 结果与查询不相关（整页跑偏），换下一个\n", engine)
 			continue
 		}
 		if count > 0 && len(items) > count {
