@@ -626,44 +626,6 @@ func isAdBlock(b *goquery.Selection) bool {
 	return false
 }
 
-// looksRelevant 判断抽出的条目是否和查询沾边：取查询里的中文 bigram 与英文词，
-// 至少命中一个才算相关。用来挡 bing 偶发的整页跑偏（查诺贝尔给日本日历）。
-func looksRelevant(query string, items []Item) bool {
-	if len(items) == 0 {
-		return false
-	}
-	var tokens []string
-	for _, w := range regexp.MustCompile(`[A-Za-z]{3,}`).FindAllString(query, -1) {
-		tokens = append(tokens, strings.ToLower(w))
-	}
-	for _, run := range regexp.MustCompile(`[\p{Han}]{2,}`).FindAllString(query, -1) {
-		rs := []rune(run)
-		if len(rs) == 2 {
-			tokens = append(tokens, run)
-			continue
-		}
-		for i := 0; i+2 <= len(rs); i++ {
-			tokens = append(tokens, string(rs[i:i+2]))
-		}
-	}
-	if len(tokens) == 0 {
-		return true
-	}
-	n := len(items)
-	if n > 5 {
-		n = 5
-	}
-	for _, it := range items[:n] {
-		text := strings.ToLower(it.Title + " " + it.Snippet)
-		for _, tok := range tokens {
-			if strings.Contains(text, tok) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func isJunkTitle(title string) bool {
 	for _, k := range junkTitles {
 		if strings.Contains(title, k) {
@@ -962,10 +924,6 @@ func Run(engines []string, query, via string, limit, timeout int, headless, show
 		}
 		if len(items) == 0 {
 			fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: 没解析出条目（可能被限流），换下一个\n", engine)
-			continue
-		}
-		if !looksRelevant(query, items) {
-			fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: 结果与查询不相关（整页跑偏），换下一个\n", engine)
 			continue
 		}
 		if count > 0 && len(items) > count {
