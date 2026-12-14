@@ -970,6 +970,10 @@ func Run(engines []string, query, via string, limit, timeout int, headless, show
 				time.Sleep(800 * time.Millisecond)
 			}
 		}
+		if len(items) == 0 {
+			fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: 没解析出条目（可能被限流），换下一个\n", engine)
+			continue
+		}
 		if count > 0 && len(items) > count {
 			items = items[:count]
 		}
