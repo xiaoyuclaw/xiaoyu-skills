@@ -43,6 +43,8 @@ type Engine struct {
 	DropCardIDs       []string
 	PageKey           string
 	PageStep          int
+	// PageStart 是第 1 页对应的偏移（百度 0、360 是 1），省略按 0 处理。
+	PageStart int
 	PageExtra         string
 	PageKind          string
 }
@@ -79,8 +81,8 @@ var Engines = map[string]Engine{
 		Home: "https://www.so.com/", Search: "https://www.so.com/s?q={q}", Domain: ".so.com",
 		Sel: "#main", Start: `### \[`,
 		Blocks: []string{"li.res-list", ".res-list"}, TitleSel: "h3 a",
-		SnippetSel: ".res-desc, .summary, p", PageKey: "pn", PageStep: 1,
-		URLAttrs: []string{"data-mdurl"},
+		SnippetSel: ".res-desc, .summary, p", PageKey: "pn", PageStep: 1, PageStart: 1,
+		URLAttrs: []string{"data-mdurl"}, AllowedHosts: []string{"baike.so.com"},
 	},
 }
 
@@ -815,7 +817,7 @@ func PageURL(engine, query string, page int) string {
 	if strings.Contains(base, "?") {
 		sep = "&"
 	}
-	offset := cfg.PageStep * (page - 1)
+	offset := cfg.PageStart + cfg.PageStep*(page-1)
 	if cfg.PageKey == "first" {
 		offset++
 	}
@@ -944,6 +946,30 @@ func Run(engines []string, query, via string, limit, timeout int, headless, show
 		if len(items) == 0 {
 			fmt.Fprintf(os.Stderr, "[*] ⚠️ %s: 没解析出条目（可能被限流），换下一个\n", engine)
 			continue
+		}
+		// 单页结果不足 count 时补抓第 2 页（360 首页只有 6 条左右）。
+		if pages == 1 && count > 0 && len(items) < count && Engines[engine].PageKey != "" {
+			if h2, err := CffiFetchURL(engine, query, PageURL(engine, query, 2), timeout); err == nil {
+				more := ExtractItems(engine, h2, 20)
+				seen := map[string]bool{}
+				for _, it := range items {
+					if k, _, _ := strings.Cut(it.URL, "#"); k != "" {
+						seen[k] = true
+					}
+				}
+				added := 0
+				for _, it := range more {
+					k, _, _ := strings.Cut(it.URL, "#")
+					if k != "" && !seen[k] {
+						seen[k] = true
+						items = append(items, it)
+						added++
+					}
+				}
+				if added > 0 {
+					fmt.Fprintf(os.Stderr, "[*] 📄 %s 第 2 页: 补 %d 条\n", engine, added)
+				}
+			}
 		}
 		if count > 0 && len(items) > count {
 			items = items[:count]
