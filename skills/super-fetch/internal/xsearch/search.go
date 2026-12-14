@@ -51,8 +51,10 @@ type Engine struct {
 var Engines = map[string]Engine{
 	// bingrss：Bing 官方 RSS 输出（format=rss），返回 XML，不经 HTML 解析。
 	// 免费、无公开配额；实测 10 并发、0.2s 间隔 30 次均 200。中文查询做 URL 编码。
+	// 注意：Bing 的 RSS 端点不稳定，部分查询会返回与关键词无关的条目（实测「计算机」返回激光雕刻机）。
+	// 仅作显式指定 -e bingrss 的备用引擎，默认路由仍走 HTML 版 bing。
 	"bingrss": {
-		Home: "https://www.bing.com/", Search: "https://www.bing.com/search?q={q}&format=rss",
+		Home: "https://www.bing.com/", Search: "https://www.bing.com/search?q={q}&format=rss&mkt=zh-CN&setlang=zh-Hans",
 		Domain: ".bing.com", Kind: "rss",
 	},
 	"bing": {
