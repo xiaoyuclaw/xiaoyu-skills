@@ -32,6 +32,9 @@ type Engine struct {
 	TitleSel          string
 	SnippetSel        string
 	URLAttrs          []string
+	// AllowedHosts 是「同域但属于第三方内容」的域名，例如百度百家号；
+	// 它们不应被当成站内聚合页丢掉。
+	AllowedHosts []string
 	NoWarmup          bool
 	Unwrap            string
 	AllowInternal     bool
@@ -56,7 +59,7 @@ var Engines = map[string]Engine{
 		Home: "https://www.baidu.com/", Search: "https://www.baidu.com/s?wd={q}", Domain: ".baidu.com",
 		Sel: "#content_left", Start: `### \[`,
 		Blocks:   []string{"#content_left .c-container", "#content_left div.result"},
-		URLAttrs: []string{"mu"},
+		URLAttrs: []string{"mu"}, AllowedHosts: []string{"baijiahao.baidu.com"},
 		TitleSel: "h3 a", SnippetSel: ".c-abstract, [class*='content-right'], .c-span-last, p", PageKey: "pn", PageStep: 10,
 	},
 	"sogou": {
@@ -446,7 +449,7 @@ func ExtractItems(engine, htmlStr string, limit int) []Item {
 				if !ok {
 					cand, ok = anchor.Attr(attr)
 				}
-				if ok && isExternal(cand, home) {
+				if ok && (isExternal(cand, home) || hostAllowed(cand, cfg)) {
 					abs = cand
 					break
 				}
@@ -455,10 +458,11 @@ func ExtractItems(engine, htmlStr string, limit int) []Item {
 		if abs == "" {
 			continue
 		}
-		if !isExternal(abs, home) && !cfg.AllowInternal {
+		allowed := hostAllowed(abs, cfg)
+		if !isExternal(abs, home) && !cfg.AllowInternal && !allowed {
 			continue
 		}
-		if isInternalAggregate(abs, home, cfg) {
+		if isInternalAggregate(abs, home, cfg) && !allowed {
 			continue
 		}
 		title := strings.TrimSpace(titleEl.Text())
@@ -591,6 +595,21 @@ func homeHost(engine string) string {
 	return ""
 }
 
+// hostAllowed 判断链接是否属于引擎声明的「同域第三方内容」（如百家号）。
+func hostAllowed(href string, cfg Engine) bool {
+	u, err := neturl.Parse(href)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, h := range cfg.AllowedHosts {
+		if strings.HasSuffix(host, strings.ToLower(h)) {
+			return true
+		}
+	}
+	return false
+}
+
 func isExternal(href, home string) bool {
 	u, err := neturl.Parse(href)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -604,7 +623,7 @@ func collapseSpaces(s string) string { return reSpaces.ReplaceAllString(s, " ") 
 
 var adMarkers = []string{"b_ad", "result--ad", "ec-tuiguang", "ec_ad", "e-ads", "ad--", "sponsored", "cpc"}
 
-var junkTitles = []string{"大家还在搜", "大家都在搜", "相关搜索", "其他人还搜了", "为您推荐", "进一步探索"}
+var junkTitles = []string{"大家还在搜", "大家都在搜", "相关搜索", "其他人还搜了", "为您推荐", "进一步探索", "360地图"}
 
 func isAdBlock(b *goquery.Selection) bool {
 	cls, _ := b.Attr("class")
